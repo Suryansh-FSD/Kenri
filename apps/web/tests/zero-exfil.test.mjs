@@ -28,7 +28,12 @@ test('web portal fetches only same-origin assets and never posts form data', () 
     const src = fs.readFileSync(file, 'utf8');
     assert.doesNotMatch(src, /(?:fetch\s*\(\s*|<script\b[^>]*src=)["'`]https?:\/\//i, file);
   }
-  const page = fs.readFileSync('apps/web/src/app/programs/detail/eligibility-check.tsx', 'utf8');
-  assert.match(page, /event.preventDefault\(\)/);
-  assert.doesNotMatch(page, /indexedDB|localStorage|sessionStorage|sendBeacon/);
+  for (const checkerFile of [
+    'apps/web/src/app/programs/detail/eligibility-check.tsx',
+    'apps/web/src/app/life-event-screener.tsx',
+  ]) {
+    const page = fs.readFileSync(checkerFile, 'utf8');
+    assert.match(page, /event.preventDefault\(\)/, checkerFile);
+    assert.doesNotMatch(page, /indexedDB|localStorage|sessionStorage|sendBeacon/, checkerFile);
+  }
 });

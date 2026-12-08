@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { fetchLivePrograms, programDetailHref, saveProgramHref, toCheckFromLive, workspaceKey, type LiveProgram } from "../lib/cloud-programs";
+import { LifeEventScreener } from "./life-event-screener";
 import { CategoryIcon, Icon } from "./ui-icon";
 
 const popular = ["Income & savings", "Health", "Housing", "Education", "Families"];
@@ -116,6 +117,7 @@ export function Catalog() {
         </div>
       </div>
       <div className="catalog-results">
+        <LifeEventScreener programs={published} regions={regions} loading={loading} />
         {cloudError && <p className="checker-message" role="alert">Published listings could not load from the database. Check your connection or workspace configuration.</p>}
         <div className="popular" role="group" aria-label="Popular support types">
           {popular.map((name) => (
