@@ -3,7 +3,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { mapProfileToRulepackInputs, screenLivePrograms } from "../src/lib/wasm-engine.ts";
+import {
+  SKIP_REASON_LABELS,
+  formatScreeningSummary,
+  isValidCalendarDate,
+  mapProfileToRulepackInputs,
+  screenLivePrograms,
+} from "../src/lib/wasm-engine.ts";
 
 function setupWasmRuntime() {
   const output = new URL("../out/", import.meta.url);
@@ -18,7 +24,7 @@ function setupWasmRuntime() {
   });
 }
 
-test("mapProfileToRulepackInputs maps only declared schema inputs", () => {
+test("mapProfileToRulepackInputs maps only exact semantic schema inputs and leaves generic income unmapped", () => {
   const inputs = mapProfileToRulepackInputs(
     {
       region: "India",
@@ -31,6 +37,7 @@ test("mapProfileToRulepackInputs maps only declared schema inputs", () => {
       inputs: [
         { id: "age", type: "int" },
         { id: "annual_family_income", type: "money" },
+        { id: "income", type: "money" },
         { id: "enrolled", type: "bool" },
         { id: "percentage_12th", type: "int" },
       ],
@@ -42,11 +49,23 @@ test("mapProfileToRulepackInputs maps only declared schema inputs", () => {
     annual_family_income: 300000,
     enrolled: true,
   });
+  assert.equal(Object.hasOwn(inputs, "income"), false);
   assert.equal(Object.hasOwn(inputs, "percentage_12th"), false);
   assert.equal(Object.hasOwn(inputs, "senior"), false);
 });
 
-test("screenLivePrograms groups outcomes, maps missing_inputs labels, and makes zero network calls", async (context) => {
+test("isValidCalendarDate rejects malformed and impossible calendar dates", () => {
+  assert.equal(isValidCalendarDate("2026-12-08"), true);
+  assert.equal(isValidCalendarDate("2024-02-29"), true);
+  assert.equal(isValidCalendarDate("2025-02-29"), false);
+  assert.equal(isValidCalendarDate("2026-02-30"), false);
+  assert.equal(isValidCalendarDate("2026-13-01"), false);
+  assert.equal(isValidCalendarDate("2026-00-10"), false);
+  assert.equal(isValidCalendarDate("TBD"), false);
+  assert.equal(isValidCalendarDate("2026/12/08"), false);
+});
+
+test("screenLivePrograms groups outcomes, handles all skip reasons, validates labels/dates, and makes zero network calls", async (context) => {
   globalThis.window = globalThis;
   const prevEvaluate = globalThis.kenriEvaluate;
 
@@ -112,6 +131,73 @@ test("screenLivePrograms groups outcomes, maps missing_inputs labels, and makes 
       },
     },
     {
+      id: "uk-bad-date",
+      title: "Impossible Date Check",
+      region: "UK",
+      category: "Health",
+      authority: "NHS",
+      description: "Malformed review date.",
+      source: "https://example.gov.uk/bad-date",
+      published_at: "2026-12-06T00:00:00Z",
+      questions_spec: { age: { label: "Age" } },
+      rulepack_spec: {
+        id: "uk.bad-date",
+        review_due: "2026-02-30",
+        inputs: [{ id: "age", type: "int" }],
+      },
+    },
+    {
+      id: "uk-missing-label",
+      title: "Missing Question Label Check",
+      region: "UK",
+      category: "Health",
+      authority: "NHS",
+      description: "Missing label in questions_spec.",
+      source: "https://example.gov.uk/missing-label",
+      published_at: "2026-12-06T00:00:00Z",
+      questions_spec: { age: { label: "Age" } },
+      rulepack_spec: {
+        id: "uk.missing-label",
+        review_due: "2099-12-31",
+        inputs: [
+          { id: "age", type: "int" },
+          { id: "secret_internal_flag", type: "bool" },
+        ],
+      },
+    },
+    {
+      id: "uk-not-in-force",
+      title: "Future Scheme",
+      region: "UK",
+      category: "Housing",
+      authority: "Housing Authority",
+      description: "Not yet in force.",
+      source: "https://example.gov.uk/future",
+      published_at: "2026-12-06T00:00:00Z",
+      questions_spec: { age: { label: "Age" } },
+      rulepack_spec: {
+        id: "uk.future",
+        review_due: "2099-12-31",
+        inputs: [{ id: "age", type: "int" }],
+      },
+    },
+    {
+      id: "uk-eval-error",
+      title: "Broken Rulepack",
+      region: "UK",
+      category: "Housing",
+      authority: "Housing Authority",
+      description: "Throws evaluation error.",
+      source: "https://example.gov.uk/error",
+      published_at: "2026-12-06T00:00:00Z",
+      questions_spec: { age: { label: "Age" } },
+      rulepack_spec: {
+        id: "uk.error",
+        review_due: "2099-12-31",
+        inputs: [{ id: "age", type: "int" }],
+      },
+    },
+    {
       id: "ca-dental",
       title: "Canadian Dental Care",
       region: "Canada",
@@ -132,6 +218,23 @@ test("screenLivePrograms groups outcomes, maps missing_inputs labels, and makes 
   globalThis.kenriEvaluate = (rpJson, inputsJson, asOf) => {
     const rp = JSON.parse(rpJson);
     const inputs = JSON.parse(inputsJson);
+    if (rp.id === "uk.future") {
+      return JSON.stringify({
+        scheme_id: rp.id,
+        version: "0.1.0",
+        status: "draft",
+        as_of: asOf,
+        outcome: "not_in_force",
+        missing_inputs: [],
+        criteria: [],
+        assurance: "test",
+        rulepack_digest: "0".repeat(64),
+        decision_digest: "0".repeat(64),
+      });
+    }
+    if (rp.id === "uk.error") {
+      return JSON.stringify({ error: "malformed expression" });
+    }
     if (rp.id === "uk.example.student-grant") {
       return JSON.stringify({
         scheme_id: rp.id,
@@ -177,10 +280,53 @@ test("screenLivePrograms groups outcomes, maps missing_inputs labels, and makes 
       { id: "receives_pension_credit", label: "Do you receive Pension Credit?" },
     ]);
     assert.equal(res.ineligible.length, 0);
-    assert.deepEqual(res.skipped.map((s) => s.program.id), ["uk-expired"]);
+    assert.deepEqual(
+      res.skipped.map((s) => ({ id: s.program.id, reason: s.reason })),
+      [
+        { id: "uk-expired", reason: "due_for_review" },
+        { id: "uk-bad-date", reason: "invalid_rulepack" },
+        { id: "uk-missing-label", reason: "invalid_rulepack" },
+        { id: "uk-not-in-force", reason: "not_in_force" },
+        { id: "uk-eval-error", reason: "evaluation_error" },
+      ],
+    );
+    assert.equal(
+      formatScreeningSummary(res),
+      "Evaluated 2 programs (5 skipped) across 7 matching programs in this tab",
+    );
   } finally {
     globalThis.kenriEvaluate = prevEvaluate;
   }
+});
+
+test("skip reason labels, summary formatting, and screener accessibility wiring are consistent", () => {
+  assert.deepEqual(SKIP_REASON_LABELS, {
+    due_for_review: "Due for review",
+    not_in_force: "Not currently in force",
+    evaluation_error: "Evaluation error",
+    invalid_rulepack: "Invalid rulepack",
+  });
+
+  assert.equal(
+    formatScreeningSummary({
+      eligible: [],
+      needsInfo: [],
+      ineligible: [],
+      skipped: [{ program: {}, reason: "due_for_review" }],
+    }),
+    "Evaluated 0 programs (1 skipped) across 1 matching program in this tab",
+  );
+  assert.equal(
+    formatScreeningSummary({ eligible: [], needsInfo: [], ineligible: [], skipped: [] }),
+    "No checkable programs matched this region",
+  );
+
+  const src = readFileSync("apps/web/src/app/life-event-screener.tsx", "utf8");
+  assert.match(src, /aria-controls="life-event-screener-panel"/);
+  assert.match(src, /id="life-event-screener-panel"\s+hidden=\{!open\}/);
+  assert.match(src, /results\.skipped\.length > 0/);
+  assert.match(src, /<h5>Skipped \(\{results\.skipped\.length\}\)<\/h5>/);
+  assert.match(src, /<h6>/);
 });
 
 const hasBuiltWasm = existsSync(new URL("../out/kenri.wasm", import.meta.url));

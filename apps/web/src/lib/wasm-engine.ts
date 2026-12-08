@@ -64,11 +64,37 @@ export interface ScreenedSchemeResult {
   missingInputs: Array<{ id: string; label: string }>;
 }
 
+export type SkipReason = "due_for_review" | "not_in_force" | "evaluation_error" | "invalid_rulepack";
+
+export const SKIP_REASON_LABELS: Record<SkipReason, string> = {
+  due_for_review: "Due for review",
+  not_in_force: "Not currently in force",
+  evaluation_error: "Evaluation error",
+  invalid_rulepack: "Invalid rulepack",
+};
+
+export function formatScreeningSummary(results: GroupedScreeningResults): string {
+  const evaluated =
+    results.eligible.length + results.needsInfo.length + results.ineligible.length;
+  const skipped = results.skipped.length;
+  const total = evaluated + skipped;
+
+  if (total === 0) {
+    return "No checkable programs matched this region";
+  }
+
+  const evalWord = evaluated === 1 ? "program" : "programs";
+  if (skipped === 0) {
+    return `Screened ${evaluated} ${evalWord} in this tab`;
+  }
+  return `Evaluated ${evaluated} ${evalWord} (${skipped} skipped) across ${total} matching ${total === 1 ? "program" : "programs"} in this tab`;
+}
+
 export interface GroupedScreeningResults {
   eligible: ScreenedSchemeResult[];
   needsInfo: ScreenedSchemeResult[];
   ineligible: ScreenedSchemeResult[];
-  skipped: Array<{ program: LiveProgram; reason: string }>;
+  skipped: Array<{ program: LiveProgram; reason: SkipReason }>;
 }
 
 interface RulepackInputSpec {
@@ -88,6 +114,21 @@ function localIsoDate(): string {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
     .map((part) => String(part).padStart(2, "0"))
     .join("-");
+}
+
+export function isValidCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
 }
 
 /**
@@ -110,7 +151,7 @@ export function mapProfileToRulepackInputs(
       if (typeof profile.age === "number" && Number.isFinite(profile.age) && profile.age >= 0) {
         answers[id] = Math.trunc(profile.age);
       }
-    } else if ((id === "annual_family_income" || id === "income") && (type === undefined || type === "money" || type === "int")) {
+    } else if (id === "annual_family_income" && (type === undefined || type === "money" || type === "int")) {
       if (typeof profile.annualIncome === "number" && Number.isFinite(profile.annualIncome) && profile.annualIncome >= 0) {
         answers[id] = profile.annualIncome;
       }
@@ -156,6 +197,7 @@ export async function screenLivePrograms(
   for (const program of candidates) {
     const rp = program.rulepack_spec as RulepackSpec | undefined;
     const qs = program.questions_spec;
+    if (!rp && !qs) continue;
     if (
       !rp ||
       typeof rp.id !== "string" ||
@@ -166,16 +208,32 @@ export async function screenLivePrograms(
       Array.isArray(qs) ||
       Object.keys(qs).length === 0
     ) {
+      grouped.skipped.push({ program, reason: "invalid_rulepack" });
       continue;
     }
 
-    const reviewBy = typeof rp.provenance?.review_by === "string"
+    const hasInvalidInputSchema = rp.inputs.some((input) => {
+      if (!input || typeof input.id !== "string" || !input.id) return true;
+      const question = Object.hasOwn(qs, input.id) ? qs[input.id] : undefined;
+      return !question || typeof question.label !== "string" || question.label.trim().length === 0;
+    });
+    if (hasInvalidInputSchema) {
+      grouped.skipped.push({ program, reason: "invalid_rulepack" });
+      continue;
+    }
+
+    const rawReviewBy = rp.provenance?.review_by !== undefined
       ? rp.provenance.review_by
-      : typeof rp.review_due === "string"
+      : rp.review_due !== undefined
         ? rp.review_due
         : "2099-12-31";
 
-    if (/^\d{4}-\d{2}-\d{2}$/.test(reviewBy) && asOf > reviewBy) {
+    if (typeof rawReviewBy !== "string" || !isValidCalendarDate(rawReviewBy)) {
+      grouped.skipped.push({ program, reason: "invalid_rulepack" });
+      continue;
+    }
+
+    if (asOf > rawReviewBy) {
       grouped.skipped.push({ program, reason: "due_for_review" });
       continue;
     }
@@ -185,14 +243,26 @@ export async function screenLivePrograms(
       const raw = window.kenriEvaluate(JSON.stringify(rp), JSON.stringify(inputs), asOf);
       const decision = JSON.parse(raw) as WasmDecision & { error?: string };
       if (decision.error) {
-        grouped.skipped.push({ program, reason: decision.error });
+        grouped.skipped.push({ program, reason: "evaluation_error" });
         continue;
       }
 
-      const missingInputs = (decision.missing_inputs ?? []).map((id) => ({
-        id,
-        label: qs[id]?.label ?? id,
-      }));
+      const rawMissing = Array.isArray(decision.missing_inputs) ? decision.missing_inputs : [];
+      const missingInputs: Array<{ id: string; label: string }> = [];
+      let hasUnlabeledMissingInput = false;
+      for (const id of rawMissing) {
+        const label = Object.hasOwn(qs, id) ? qs[id]?.label?.trim() : undefined;
+        if (!label) {
+          hasUnlabeledMissingInput = true;
+          break;
+        }
+        missingInputs.push({ id, label });
+      }
+      if (hasUnlabeledMissingInput) {
+        grouped.skipped.push({ program, reason: "invalid_rulepack" });
+        continue;
+      }
+
       const entry: ScreenedSchemeResult = { program, decision, missingInputs };
 
       if (decision.outcome === "eligible") {
@@ -201,8 +271,10 @@ export async function screenLivePrograms(
         grouped.needsInfo.push(entry);
       } else if (decision.outcome === "ineligible") {
         grouped.ineligible.push(entry);
+      } else if (decision.outcome === "not_in_force") {
+        grouped.skipped.push({ program, reason: "not_in_force" });
       } else {
-        grouped.skipped.push({ program, reason: decision.outcome });
+        grouped.skipped.push({ program, reason: "evaluation_error" });
       }
     } catch {
       grouped.skipped.push({ program, reason: "evaluation_error" });
