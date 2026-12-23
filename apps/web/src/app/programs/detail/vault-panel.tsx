@@ -138,7 +138,7 @@ function envelopeSupportsPRF(envelope: AnyVaultEnvelope | null): boolean {
 export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, onRestore }: Props) {
   const { t } = useI18n();
   const [passphrase, setPassphrase] = useState("");
-  const [message, setMessage] = useState("");
+  const [messageKey, setMessageKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [savedKeys, setSavedKeys] = useState<string[]>([]);
@@ -175,13 +175,13 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
     return () => { active = false; };
   }, []);
 
-  async function attempt(action: () => Promise<string>, failure: string) {
+  async function attempt(action: () => Promise<string>, failureKey: string) {
     setBusy(true);
-    setMessage(t("vault.working"));
+    setMessageKey("vault.working");
     try {
-      setMessage(await action());
+      setMessageKey(await action());
     } catch {
-      setMessage(failure);
+      setMessageKey(failureKey);
     } finally {
       setBusy(false);
     }
@@ -222,18 +222,18 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
   function save() {
     void attempt(async () => {
       const answers = collectFormAnswers();
-      if (!Object.keys(answers).length) return t("vault.need_answer");
+      if (!Object.keys(answers).length) return "vault.need_answer";
       await saveVaultEnvelope(key, await encryptVault(passphrase, answers));
       setPassphrase("");
       await refreshKeys();
-      return t("vault.saved_ok");
-    }, t("vault.save_failed"));
+      return "vault.saved_ok";
+    }, "vault.save_failed");
   }
 
   function saveWithPasskey() {
     void attempt(async () => {
       const answers = collectFormAnswers();
-      if (!Object.keys(answers).length) return t("vault.need_answer");
+      if (!Object.keys(answers).length) return "vault.need_answer";
       const prfBytes = await createPasskeyPRF();
       const useDualSlot = passphrase.length >= 8;
       const envelope = useDualSlot
@@ -242,16 +242,14 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
       await saveVaultEnvelope(key, envelope);
       setPassphrase("");
       await refreshKeys();
-      return useDualSlot
-        ? t("vault.saved_dual_ok")
-        : t("vault.saved_passkey_ok");
-    }, t("vault.passkey_save_failed"));
+      return useDualSlot ? "vault.saved_dual_ok" : "vault.saved_passkey_ok";
+    }, "vault.passkey_save_failed");
   }
 
   function unlock() {
     void attempt(async () => {
       const envelope = await loadVaultEnvelope<AnyVaultEnvelope>(key);
-      if (!envelope) return t("vault.none_saved");
+      if (!envelope) return "vault.none_saved";
       const answers = (
         isDualSlotVersion(envelope.version)
           ? await decryptVaultDualSlotWithPassphrase(passphrase, envelope as DualSlotVaultEnvelope)
@@ -259,14 +257,14 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
       ) as Record<string, unknown>;
       restoreAnswersToForm(answers);
       setPassphrase("");
-      return t("vault.unlocked_ok");
-    }, t("vault.unlock_failed"));
+      return "vault.unlocked_ok";
+    }, "vault.unlock_failed");
   }
 
   function unlockWithPasskey() {
     void attempt(async () => {
       const envelope = await loadVaultEnvelope<AnyVaultEnvelope>(key);
-      if (!envelope) return t("vault.none_saved");
+      if (!envelope) return "vault.none_saved";
       const prfBytes = await requestPasskeyPRF();
       const answers = (
         isDualSlotVersion(envelope.version)
@@ -274,8 +272,8 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
           : await decryptVaultWithPRF(prfBytes, envelope as VaultEnvelope)
       ) as Record<string, unknown>;
       restoreAnswersToForm(answers);
-      return t("vault.unlocked_passkey_ok");
-    }, t("vault.unlock_passkey_failed"));
+      return "vault.unlocked_passkey_ok";
+    }, "vault.unlock_passkey_failed");
   }
 
   function deleteOne(entryKey: string) {
@@ -283,8 +281,8 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
     void attempt(async () => {
       await deleteVaultEnvelope(entryKey);
       await refreshKeys();
-      return t("vault.deleted_ok");
-    }, t("vault.delete_failed"));
+      return "vault.deleted_ok";
+    }, "vault.delete_failed");
   }
 
   function clear() {
@@ -294,8 +292,8 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
       setPassphrase("");
       setSavedKeys([]);
       setHasPrfUnlock(false);
-      return t("vault.cleared_ok");
-    }, t("vault.clear_failed"));
+      return "vault.cleared_ok";
+    }, "vault.clear_failed");
   }
 
   return (
@@ -356,7 +354,7 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
           </ul>
         </div>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{messageKey ? t(messageKey) : ""}</p>
     </details>
   );
 }

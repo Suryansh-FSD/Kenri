@@ -240,7 +240,7 @@
   "vault.cleared_ok": "Bóveda local vaciada.",
   "vault.clear_failed": "No se pudo vaciar la bóveda.",
   "receipt.summary": "Recibo de elegibilidad sin respuestas (opcional)",
-  "receipt.description": "Solo se firman el programa, versión, dos resúmenes, resultado y fecha. No se exportan respuestas personales. No certifica una decisión oficial.",
+  "receipt.description": "Solo se firman el programa, versión, dos resúmenes, resultado y fecha. No se exportan respuestas personales. La firma se genera en su dispositivo y no certifica una decisión oficial.",
   "receipt.export": "Exportar recibo sin respuestas",
   "receipt.copy_qr": "Copiar JSON para QR sin conexión",
   "receipt.view_key": "Ver clave pública de firma (JWK)",
@@ -268,5 +268,6 @@
   "receipt.caseworker_key_missing": "Pegue la clave pública ECDH P-256 (JWK) del trabajador social.",
   "receipt.encrypted_ok": "Recibo cifrado localmente. No se ha subido a ningún sitio.",
   "receipt.encrypt_failed": "No se pudo cifrar el recibo. Compruebe que la clave sea una JWK pública ECDH P-256 válida.",
-  "receipt.encrypted_copied": "Carga cifrada copiada. Compártala por separado con su trabajador social."
+  "receipt.encrypted_copied": "Carga cifrada copiada. Compártala por separado con su trabajador social.",
+  "catalog.showing_summary": "Mostrando {shown} de {total} {label}"
 }

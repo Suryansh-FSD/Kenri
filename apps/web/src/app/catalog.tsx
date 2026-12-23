@@ -416,7 +416,10 @@ setFacets(page.facets);
             {!loading && !cloudError && totalCount > pageSize && (
   <div className="more-results">
     <p>
-      {t("catalog.showing_prefix")} {results.length} {t("catalog.showing_of")} {totalCount} {t("catalog.program_plural")}
+      {t("catalog.showing_summary")
+        .replace("{shown}", String(results.length))
+        .replace("{total}", String(totalCount))
+        .replace("{label}", totalCount === 1 ? t("catalog.program_singular") : t("catalog.program_plural"))}
     </p>
 
     {moreError && (

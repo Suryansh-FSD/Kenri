@@ -25,22 +25,22 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
   const [receiptJson, setReceiptJson] = useState("");
   const [signerKey, setSignerKey] = useState("");
   const [trustedKey, setTrustedKey] = useState("");
-  const [message, setMessage] = useState("");
-  const [verification, setVerification] = useState("");
+  const [messageKey, setMessageKey] = useState("");
+  const [verificationKey, setVerificationKey] = useState("");
   const [caseworkerKey, setCaseworkerKey] = useState("");
   const [encryptedPayload, setEncryptedPayload] = useState("");
-  const [shareMessage, setShareMessage] = useState("");
+  const [shareMessageKey, setShareMessageKey] = useState("");
   const encryptRevision = useRef(0);
 
   function invalidateEncryptedPayload() {
     encryptRevision.current += 1;
     setEncryptedPayload("");
-    setShareMessage("");
+    setShareMessageKey("");
   }
 
   async function exportReceipt() {
     setBusy(true);
-    setMessage("");
+    setMessageKey("");
     invalidateEncryptedPayload();
     try {
       // Ephemeral, non-extractable private key stays inside this browser tab.
@@ -52,9 +52,9 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
       setReceiptJson(json);
       setSignerKey(JSON.stringify(publicJwk));
       downloadReceipt(json);
-      setMessage(t("receipt.exported_msg"));
+      setMessageKey("receipt.exported_msg");
     } catch {
-      setMessage(t("receipt.export_failed"));
+      setMessageKey("receipt.export_failed");
     } finally {
       setBusy(false);
     }
@@ -62,21 +62,21 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
 
   async function verify() {
     setBusy(true);
-    setVerification("");
+    setVerificationKey("");
     try {
       const { receipt, publicKey } = parseEligibilityReceipt(receiptJson);
       const key = trustedKey.trim() ? JSON.parse(trustedKey) as JsonWebKey : publicKey;
       const imported = await importReceiptPublicKeyJwk(key);
       const valid = await verifyEligibilityReceipt(imported, receipt);
       if (!valid) {
-        setVerification(t("receipt.verify_invalid"));
+        setVerificationKey("receipt.verify_invalid");
       } else if (trustedKey.trim()) {
-        setVerification(t("receipt.verify_trusted_ok"));
+        setVerificationKey("receipt.verify_trusted_ok");
       } else {
-        setVerification(t("receipt.verify_embedded_ok"));
+        setVerificationKey("receipt.verify_embedded_ok");
       }
     } catch {
-      setVerification(t("receipt.verify_parse_failed"));
+      setVerificationKey("receipt.verify_parse_failed");
     } finally {
       setBusy(false);
     }
@@ -85,27 +85,27 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
   async function copyReceipt() {
     try {
       await navigator.clipboard.writeText(receiptJson);
-      setMessage(t("receipt.copied_msg"));
+      setMessageKey("receipt.copied_msg");
     } catch {
-      setMessage(t("receipt.copy_failed"));
+      setMessageKey("receipt.copy_failed");
     }
   }
 
   function onReceiptChange(event: ChangeEvent<HTMLTextAreaElement>) {
     setReceiptJson(event.target.value);
-    setVerification("");
+    setVerificationKey("");
     invalidateEncryptedPayload();
   }
 
   async function encryptForCaseworker() {
     const revision = ++encryptRevision.current;
     setBusy(true);
-    setShareMessage("");
+    setShareMessageKey("");
     setEncryptedPayload("");
     try {
       const trimmed = caseworkerKey.trim();
       if (!trimmed) {
-        setShareMessage(t("receipt.caseworker_key_missing"));
+        setShareMessageKey("receipt.caseworker_key_missing");
         return;
       }
       const jwk = JSON.parse(trimmed) as JsonWebKey;
@@ -128,12 +128,12 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
         return;
       }
       setEncryptedPayload(JSON.stringify(envelope, null, 2));
-      setShareMessage(t("receipt.encrypted_ok"));
+      setShareMessageKey("receipt.encrypted_ok");
     } catch {
       if (revision !== encryptRevision.current) {
         return;
       }
-      setShareMessage(t("receipt.encrypt_failed"));
+      setShareMessageKey("receipt.encrypt_failed");
     } finally {
       setBusy(false);
     }
@@ -142,9 +142,9 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
   async function copyEncrypted() {
     try {
       await navigator.clipboard.writeText(encryptedPayload);
-      setShareMessage(t("receipt.encrypted_copied"));
+      setShareMessageKey("receipt.encrypted_copied");
     } catch {
-      setShareMessage(t("receipt.copy_failed"));
+      setShareMessageKey("receipt.copy_failed");
     }
   }
 
@@ -167,7 +167,7 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
           <textarea aria-label={t("receipt.view_key")} readOnly value={signerKey} rows={3} />
         </details>
       )}
-      <p role="status">{message}</p>
+      <p role="status">{messageKey ? t(messageKey) : ""}</p>
       <h3>{t("receipt.verify_heading")}</h3>
       <p className="muted">{t("receipt.verify_description")}</p>
       <label className="question">
@@ -181,7 +181,7 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
       <div className="actions">
         <button type="button" className="secondary" disabled={busy || !receiptJson.trim()} onClick={() => void verify()}>{t("receipt.verify_button")}</button>
       </div>
-      <p role="status">{verification}</p>
+      <p role="status">{verificationKey ? t(verificationKey) : ""}</p>
       <h3>{t("receipt.encrypt_heading")}</h3>
       <p className="muted">{t("receipt.encrypt_description")}</p>
       <label className="question">
@@ -213,7 +213,7 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
           <textarea aria-label={t("receipt.encrypted_label")} readOnly value={encryptedPayload} rows={6} />
         </label>
       )}
-      <p role="status">{shareMessage}</p>
+      <p role="status">{shareMessageKey ? t(shareMessageKey) : ""}</p>
     </details>
   );
 }

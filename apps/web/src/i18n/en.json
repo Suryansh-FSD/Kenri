@@ -268,5 +268,6 @@
   "receipt.caseworker_key_missing": "Paste the caseworker's ECDH P-256 public key (JWK).",
   "receipt.encrypted_ok": "Receipt encrypted locally for the caseworker. It has not been uploaded anywhere.",
   "receipt.encrypt_failed": "Could not encrypt receipt. Check that the caseworker key is a valid ECDH P-256 public key (JWK).",
-  "receipt.encrypted_copied": "Encrypted payload copied. Share it separately with your caseworker."
+  "receipt.encrypted_copied": "Encrypted payload copied. Share it separately with your caseworker.",
+  "catalog.showing_summary": "Showing {shown} of {total} {label}"
 }
