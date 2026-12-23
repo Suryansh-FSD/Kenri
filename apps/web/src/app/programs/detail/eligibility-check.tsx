@@ -251,7 +251,7 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
         </header>
         {published && !expired && (
           <div className="completion">
-            <label htmlFor="answer-progress">{answered} of {published.rulepack.inputs.length} answered</label>
+            <label htmlFor="answer-progress">{answered} {t("checker.answered_of")} {published.rulepack.inputs.length} {t("checker.answered_suffix")}</label>
             <progress id="answer-progress" max={published.rulepack.inputs.length} value={answered} />
           </div>
         )}
@@ -262,9 +262,9 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
             const hintId = question.hint ? `hint-${id}` : undefined;
             if (type === "int" || type === "money") return (
               <label className="question numeric-question" key={id}>
-                {question.label}{type === "money" ? (currency ? ` (${currency}, whole units)` : " (whole units)") : ""}
+                {question.label}{type === "money" ? (currency ? ` (${currency}, ${t("checker.whole_units")})` : ` (${t("checker.whole_units")})`) : ""}
                 {question.hint && <small id={hintId}>{question.hint}</small>}
-                <input name={id} type="number" min={question.min} max={question.max} step="1" inputMode="numeric" autoComplete="off" aria-describedby={hintId} placeholder={type === "money" ? "Enter amount" : "Enter number"} />
+                <input name={id} type="number" min={question.min} max={question.max} step="1" inputMode="numeric" autoComplete="off" aria-describedby={hintId} placeholder={type === "money" ? t("checker.enter_amount") : t("checker.enter_number")} />
               </label>
             );
             if (type === "date") return (
@@ -316,8 +316,8 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
             <h2 ref={resultHeading} tabIndex={-1}>{t(outcomeKeys[decision.outcome])}</h2>
             {hypotheticalActive && (
               <p className="checker-message" role="status">
-                Viewing a hypothetical change evaluated locally in your browser.
-                {" "}<button type="button" className="secondary" onClick={resetToOriginalAnswers}>Reset to original answers</button>
+                {t("checker.hypothetical_notice")}
+                {" "}<button type="button" className="secondary" onClick={resetToOriginalAnswers}>{t("what_if.reset")}</button>
               </p>
             )}
             {decision.criteria?.length > 0 && (
@@ -329,21 +329,21 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
               <div className="missing-answers"><h3>{t("checker.missing_heading")}</h3><ul>{decision.missing_inputs.map((id) => <li key={id}>{check.questions[id]?.label ?? id}</li>)}</ul></div>
             )}
             <p>{t("checker.final_decision_note")}</p>
-            <p className="source-date">Rule {decision.version} · {decision.status} · {displayDate(decision.as_of)}</p>
+            <p className="source-date">{t("checker.rule_label")} {decision.version} · {decision.status} · {displayDate(decision.as_of)}</p>
           </div>
         )}
       </section>
       {decision && (
-        <section className="panel" aria-label="What-If sensitivity explorer">
+        <section className="panel" aria-label={t("what_if.heading")}>
           <header className="checker-header">
             <div>
-              <h3>What-If sensitivity explorer</h3>
-              <p className="muted">Deterministic local counterfactual checks using kenri.wasm. Nothing leaves this device.</p>
+              <h3>{t("what_if.heading")}</h3>
+              <p className="muted">{t("what_if.subtitle")}</p>
             </div>
             <div className="actions">
               {hypotheticalActive && (
                 <button type="button" className="secondary" onClick={resetToOriginalAnswers}>
-                  Reset to original answers
+                  {t("what_if.reset")}
                 </button>
               )}
               <button
@@ -353,30 +353,30 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
                 aria-controls="what-if-explorer-body"
                 onClick={() => setWhatIfExpanded((expanded) => !expanded)}
               >
-                {whatIfExpanded ? "Hide explorer" : "Explore sensitivity"}
+                {whatIfExpanded ? t("what_if.hide") : t("what_if.show")}
               </button>
             </div>
           </header>
           {whatIfExpanded && (
             <div id="what-if-explorer-body">
-              {whatIfError && <p className="checker-message" role="alert">Could not run a hypothetical comparison for this rule.</p>}
+              {whatIfError && <p className="checker-message" role="alert">{t("what_if.error")}</p>}
               {!whatIfError && sensitivityItems.length === 0 && (
-                <p className="muted">No numeric or boolean threshold adjustments were detected for this rulepack.</p>
+                <p className="muted">{t("what_if.empty")}</p>
               )}
               {sensitivityItems.length > 0 && (
-                <ul className="criteria" aria-label="Boundary sensitivity scenarios">
+                <ul className="criteria" aria-label={t("what_if.heading")}>
                   {sensitivityItems.map((item) => (
                     <li key={item.inputId}>
-                      <strong>{item.changesOutcome ? "Changes outcome" : "No outcome change"}</strong>
+                      <strong>{item.changesOutcome ? t("what_if.changes_outcome") : t("what_if.no_outcome_change")}</strong>
                       <div>
                         <p>{item.label}</p>
                         <p className="muted">
-                          Current: {formatSensitivityValue(item.currentValue, item.type, item.currency)}
-                          {" · "}If changed to: {formatSensitivityValue(item.suggestedValue, item.type, item.currency)}
+                          {t("what_if.current")}: {formatSensitivityValue(item.currentValue, item.type, item.currency)}
+                          {" · "}{t("what_if.if_changed_to")}: {formatSensitivityValue(item.suggestedValue, item.type, item.currency)}
                           {item.thresholdHint ? ` · ${item.thresholdHint}` : ""}
                         </p>
                         <p className="muted">
-                          Result if changed: {t(outcomeKeys[item.counterfactualOutcome])}
+                          {t("what_if.result_if_changed")}: {t(outcomeKeys[item.counterfactualOutcome])}
                         </p>
                         {item.curve && (
                           <CliffEffectCurve
@@ -392,9 +392,9 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
                         type="button"
                         className="secondary"
                         onClick={() => tryWhatIfValue(item)}
-                        aria-label={`Try hypothetical value ${formatSensitivityValue(item.suggestedValue, item.type, item.currency)} for ${item.label}`}
+                        aria-label={`${t("what_if.try_value")} ${formatSensitivityValue(item.suggestedValue, item.type, item.currency)} (${item.label})`}
                       >
-                        Try this value
+                        {t("what_if.try_value")}
                       </button>
                     </li>
                   ))}

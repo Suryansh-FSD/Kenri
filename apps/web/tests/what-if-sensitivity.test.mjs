@@ -432,8 +432,8 @@ test("what-if helper and checker contain no network or storage exfiltration", ()
   );
 
   const checker = fs.readFileSync("apps/web/src/app/programs/detail/eligibility-check.tsx", "utf8");
-  assert.match(checker, /What-If sensitivity explorer/);
-  assert.match(checker, /Reset to original answers/);
+  assert.match(checker, /t\("what_if\.heading"\)/);
+  assert.match(checker, /t\("what_if\.reset"\)/);
   assert.match(checker, /CliffEffectCurve/);
   assert.match(checker, /aria-expanded=\{whatIfExpanded\}/);
   assert.match(checker, /useMemo/);

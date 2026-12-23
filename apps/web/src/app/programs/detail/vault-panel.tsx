@@ -21,6 +21,7 @@ import {
   loadVaultEnvelope,
   saveVaultEnvelope,
 } from "../../../lib/vault-idb";
+import { useI18n } from "../../locale-provider";
 
 type Props = {
   formRef: RefObject<HTMLFormElement | null>;
@@ -135,6 +136,7 @@ function envelopeSupportsPRF(envelope: AnyVaultEnvelope | null): boolean {
 }
 
 export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, onRestore }: Props) {
+  const { t } = useI18n();
   const [passphrase, setPassphrase] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -175,7 +177,7 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
 
   async function attempt(action: () => Promise<string>, failure: string) {
     setBusy(true);
-    setMessage("Working…");
+    setMessage(t("vault.working"));
     try {
       setMessage(await action());
     } catch {
@@ -220,18 +222,18 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
   function save() {
     void attempt(async () => {
       const answers = collectFormAnswers();
-      if (!Object.keys(answers).length) return "Answer at least one question first.";
+      if (!Object.keys(answers).length) return t("vault.need_answer");
       await saveVaultEnvelope(key, await encryptVault(passphrase, answers));
       setPassphrase("");
       await refreshKeys();
-      return "Answers saved, encrypted, on this device.";
-    }, "Your answers could not be saved.");
+      return t("vault.saved_ok");
+    }, t("vault.save_failed"));
   }
 
   function saveWithPasskey() {
     void attempt(async () => {
       const answers = collectFormAnswers();
-      if (!Object.keys(answers).length) return "Answer at least one question first.";
+      if (!Object.keys(answers).length) return t("vault.need_answer");
       const prfBytes = await createPasskeyPRF();
       const useDualSlot = passphrase.length >= 8;
       const envelope = useDualSlot
@@ -241,15 +243,15 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
       setPassphrase("");
       await refreshKeys();
       return useDualSlot
-        ? "Answers saved with both passphrase and passkey unlock on this device."
-        : "Answers saved with passkey unlock on this device.";
-    }, "Passkey setup is unavailable or failed. You can still save with a passphrase.");
+        ? t("vault.saved_dual_ok")
+        : t("vault.saved_passkey_ok");
+    }, t("vault.passkey_save_failed"));
   }
 
   function unlock() {
     void attempt(async () => {
       const envelope = await loadVaultEnvelope<AnyVaultEnvelope>(key);
-      if (!envelope) return "No saved answers for this check.";
+      if (!envelope) return t("vault.none_saved");
       const answers = (
         isDualSlotVersion(envelope.version)
           ? await decryptVaultDualSlotWithPassphrase(passphrase, envelope as DualSlotVaultEnvelope)
@@ -257,14 +259,14 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
       ) as Record<string, unknown>;
       restoreAnswersToForm(answers);
       setPassphrase("");
-      return "Saved answers filled in.";
-    }, "Could not unlock. Check your passphrase and try again.");
+      return t("vault.unlocked_ok");
+    }, t("vault.unlock_failed"));
   }
 
   function unlockWithPasskey() {
     void attempt(async () => {
       const envelope = await loadVaultEnvelope<AnyVaultEnvelope>(key);
-      if (!envelope) return "No saved answers for this check.";
+      if (!envelope) return t("vault.none_saved");
       const prfBytes = await requestPasskeyPRF();
       const answers = (
         isDualSlotVersion(envelope.version)
@@ -272,8 +274,8 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
           : await decryptVaultWithPRF(prfBytes, envelope as VaultEnvelope)
       ) as Record<string, unknown>;
       restoreAnswersToForm(answers);
-      return "Saved answers unlocked with passkey.";
-    }, "Passkey unlock is unavailable or failed for this check.");
+      return t("vault.unlocked_passkey_ok");
+    }, t("vault.unlock_passkey_failed"));
   }
 
   function deleteOne(entryKey: string) {
@@ -281,8 +283,8 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
     void attempt(async () => {
       await deleteVaultEnvelope(entryKey);
       await refreshKeys();
-      return "Saved entry deleted from this device.";
-    }, "Could not delete the saved entry.");
+      return t("vault.deleted_ok");
+    }, t("vault.delete_failed"));
   }
 
   function clear() {
@@ -292,39 +294,39 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
       setPassphrase("");
       setSavedKeys([]);
       setHasPrfUnlock(false);
-      return "Local vault cleared.";
-    }, "The vault could not be cleared.");
+      return t("vault.cleared_ok");
+    }, t("vault.clear_failed"));
   }
 
   return (
     <details className="panel">
-      <summary>Save my answers on this device (optional)</summary>
-      <p className="muted">Answers are encrypted with your passphrase and never uploaded. A forgotten passphrase cannot be recovered.</p>
-      <p className="muted">Program: <strong>{currentLabel}</strong></p>
+      <summary>{t("vault.summary")}</summary>
+      <p className="muted">{t("vault.description")}</p>
+      <p className="muted">{t("vault.program_label")}: <strong>{currentLabel}</strong></p>
       <p className="muted">
-        Passkey support: {prfSupport === "checking" ? "Checking…" : prfSupport === "supported" ? "Available on this browser." : "Not detected on this browser; use a passphrase."}
+        {t("vault.passkey_support_label")}: {prfSupport === "checking" ? t("vault.passkey_checking") : prfSupport === "supported" ? t("vault.passkey_supported") : t("vault.passkey_unsupported")}
       </p>
       <label className="question">
-        Passphrase (at least 8 characters to save)
+        {t("vault.passphrase_label")}
         <input type="password" autoComplete="off" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
       </label>
       <div className="actions">
-        <button type="button" className="secondary" disabled={busy || !ready || passphrase.length < 8} onClick={save}>Save answers</button>
-        <button type="button" className="secondary" disabled={busy || !ready || prfSupport === "unsupported"} onClick={saveWithPasskey}>Save with passkey</button>
-        <button type="button" className="secondary" disabled={busy || !ready || !passphrase} onClick={unlock}>Unlock saved answers</button>
-        <button type="button" className="secondary" disabled={busy || !ready || !hasPrfUnlock || prfSupport === "unsupported"} onClick={unlockWithPasskey}>Unlock with passkey</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => setConfirming(true)}>Clear local vault</button>
+        <button type="button" className="secondary" disabled={busy || !ready || passphrase.length < 8} onClick={save}>{t("vault.save")}</button>
+        <button type="button" className="secondary" disabled={busy || !ready || prfSupport === "unsupported"} onClick={saveWithPasskey}>{t("vault.save_passkey")}</button>
+        <button type="button" className="secondary" disabled={busy || !ready || !passphrase} onClick={unlock}>{t("vault.unlock")}</button>
+        <button type="button" className="secondary" disabled={busy || !ready || !hasPrfUnlock || prfSupport === "unsupported"} onClick={unlockWithPasskey}>{t("vault.unlock_passkey")}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => setConfirming(true)}>{t("vault.clear")}</button>
       </div>
       {confirming && (
         <div className="actions">
-          <p>Delete saved answers for all checks on this device?</p>
-          <button type="button" className="secondary" disabled={busy} onClick={clear}>Yes, delete</button>
-          <button type="button" className="secondary" onClick={() => setConfirming(false)}>Cancel</button>
+          <p>{t("vault.confirm_clear")}</p>
+          <button type="button" className="secondary" disabled={busy} onClick={clear}>{t("vault.confirm_yes_delete")}</button>
+          <button type="button" className="secondary" onClick={() => setConfirming(false)}>{t("vault.cancel")}</button>
         </div>
       )}
       {savedKeys.length > 0 && (
         <div className="workspace-actions">
-          <h3>Saved checks on this device</h3>
+          <h3>{t("vault.saved_checks_heading")}</h3>
           <ul>
             {savedKeys.map((entryKey) => {
               const entryId = entryKey.replace(/^answers:/, "");
@@ -334,18 +336,18 @@ export function VaultPanel({ formRef, checkId, programTitle, inputIds, ready, on
                   <span>{label}</span>{" "}
                   {confirmDeleteKey === entryKey ? (
                     <>
-                      <button type="button" className="secondary" disabled={busy} onClick={() => deleteOne(entryKey)}>Confirm delete</button>
-                      <button type="button" className="secondary" onClick={() => setConfirmDeleteKey(null)}>Cancel</button>
+                      <button type="button" className="secondary" disabled={busy} onClick={() => deleteOne(entryKey)}>{t("vault.confirm_delete")}</button>
+                      <button type="button" className="secondary" onClick={() => setConfirmDeleteKey(null)}>{t("vault.cancel")}</button>
                     </>
                   ) : (
                     <button
                       type="button"
                       className="secondary"
                       disabled={busy}
-                      aria-label={`Delete saved answers for ${label}`}
+                      aria-label={`${t("vault.delete")}: ${label}`}
                       onClick={() => setConfirmDeleteKey(entryKey)}
                     >
-                      Delete
+                      {t("vault.delete")}
                     </button>
                   )}
                 </li>
