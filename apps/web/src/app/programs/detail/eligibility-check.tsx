@@ -2,7 +2,8 @@
 
 import { VaultPanel } from "./vault-panel";
 import { EligibilityReceiptPanel } from "./eligibility-receipt-panel";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CliffEffectCurve } from "./cliff-effect-curve";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { displayDate, type Check } from "../../../lib/programs";
 import { ensureWasmEngine, evaluateWithWasm, type WasmDecision } from "../../../lib/wasm-engine";
 import { collectEligibilityAnswers, type EligibilityAnswer, type EligibilityInput } from "../../../lib/eligibility-answers";
@@ -53,8 +54,10 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
   const [attempt, setAttempt] = useState(0);
   const [answered, setAnswered] = useState(0);
   const [originalAnswers, setOriginalAnswers] = useState<Record<string, EligibilityAnswer> | null>(null);
+  const [activeAnswers, setActiveAnswers] = useState<Record<string, EligibilityAnswer> | null>(null);
+  const [activeAsOf, setActiveAsOf] = useState<string>("");
   const [hypotheticalActive, setHypotheticalActive] = useState(false);
-  const [sensitivityItems, setSensitivityItems] = useState<SensitivityItem[]>([]);
+  const [whatIfExpanded, setWhatIfExpanded] = useState(false);
   const [whatIfError, setWhatIfError] = useState(false);
   const resultHeading = useRef<HTMLHeadingElement>(null);
 
@@ -104,7 +107,8 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
   function clearResult() {
     setDecision(undefined);
     setEvaluationError(false);
-    setSensitivityItems([]);
+    setActiveAnswers(null);
+    setActiveAsOf("");
     setWhatIfError(false);
     setHypotheticalActive(false);
   }
@@ -124,29 +128,25 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
     }
   }
 
-  function runWhatIfEvaluation(baseAnswers: Record<string, EligibilityAnswer>, baseDecision: WasmDecision, today: string) {
-    if (!published || typeof window.kenriEvaluate !== "function") {
-      setSensitivityItems([]);
-      return;
-    }
+  const sensitivityItems = useMemo<SensitivityItem[]>(() => {
+    if (!whatIfExpanded || !decision || !published || !activeAnswers || !activeAsOf) return [];
+    if (typeof window === "undefined" || typeof window.kenriEvaluate !== "function") return [];
     try {
-      const items = analyzeWhatIfSensitivity({
+      return analyzeWhatIfSensitivity({
         rulepack: published.rulepack as SensitivityRulepack,
         questions: check.questions,
-        answers: baseAnswers,
-        baselineDecision: baseDecision,
-        asOf: today,
+        answers: activeAnswers,
+        baselineDecision: decision,
+        asOf: activeAsOf,
         evaluate: window.kenriEvaluate,
+        includeCurves: true,
       });
-      setSensitivityItems(items);
-      setWhatIfError(false);
     } catch {
-      setSensitivityItems([]);
-      setWhatIfError(true);
+      return [];
     }
-  }
+  }, [whatIfExpanded, decision, published, activeAnswers, activeAsOf, check.questions]);
 
-  function tryWhatIfValue(item: SensitivityItem) {
+  function applyHypotheticalValue(inputId: string, value: EligibilityAnswer) {
     const form = formRef.current;
     const today = localDate();
     if (!form || !published || typeof window.kenriEvaluate !== "function" || today > published.review_due) {
@@ -154,7 +154,7 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
       return;
     }
     try {
-      const currentAnswers = originalAnswers ?? collectEligibilityAnswers(
+      const currentAnswers = activeAnswers ?? originalAnswers ?? collectEligibilityAnswers(
         published.rulepack.inputs,
         (id) => new FormData(form).get(id),
         check.questions,
@@ -162,21 +162,27 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
       if (!originalAnswers) setOriginalAnswers(currentAnswers);
       const nextAnswers: Record<string, EligibilityAnswer> = {
         ...currentAnswers,
-        [item.inputId]: item.suggestedValue,
+        [inputId]: value,
       };
       const result = evaluateWithWasm(published.rulepack, nextAnswers, today);
       if (!result || !Object.hasOwn(outcomeKeys, result.outcome)) {
         setWhatIfError(true);
         return;
       }
-      applyAnswerToForm(form, item.inputId, item.suggestedValue);
+      applyAnswerToForm(form, inputId, value);
       setAnswered([...new FormData(form).values()].filter(Boolean).length);
       setHypotheticalActive(true);
+      setActiveAnswers(nextAnswers);
+      setActiveAsOf(today);
       setDecision(result);
-      runWhatIfEvaluation(nextAnswers, result, today);
+      setWhatIfError(false);
     } catch {
       setWhatIfError(true);
     }
+  }
+
+  function tryWhatIfValue(item: SensitivityItem) {
+    applyHypotheticalValue(item.inputId, item.suggestedValue);
   }
 
   function resetToOriginalAnswers() {
@@ -191,8 +197,9 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
     setWhatIfError(false);
     const result = evaluateWithWasm(published.rulepack, originalAnswers, today);
     if (result && Object.hasOwn(outcomeKeys, result.outcome)) {
+      setActiveAnswers(originalAnswers);
+      setActiveAsOf(today);
       setDecision(result);
-      runWhatIfEvaluation(originalAnswers, result, today);
     }
   }
 
@@ -223,9 +230,10 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
       const result = evaluateWithWasm(published.rulepack, answers, today);
       if (!result || !Object.hasOwn(outcomeKeys, result.outcome)) throw new Error("Invalid outcome");
       setOriginalAnswers(answers);
+      setActiveAnswers(answers);
+      setActiveAsOf(today);
       setHypotheticalActive(false);
       setDecision(result);
-      runWhatIfEvaluation(answers, result, today);
     } catch {
       setEvaluationError(true);
     }
@@ -332,43 +340,67 @@ export function EligibilityCheck({ vaultId, program, programTitle, check, inline
               <h3>What-If sensitivity explorer</h3>
               <p className="muted">Deterministic local counterfactual checks using kenri.wasm. Nothing leaves this device.</p>
             </div>
-            {hypotheticalActive && (
-              <button type="button" className="secondary" onClick={resetToOriginalAnswers}>
-                Reset to original answers
+            <div className="actions">
+              {hypotheticalActive && (
+                <button type="button" className="secondary" onClick={resetToOriginalAnswers}>
+                  Reset to original answers
+                </button>
+              )}
+              <button
+                type="button"
+                className="secondary"
+                aria-expanded={whatIfExpanded}
+                aria-controls="what-if-explorer-body"
+                onClick={() => setWhatIfExpanded((expanded) => !expanded)}
+              >
+                {whatIfExpanded ? "Hide explorer" : "Explore sensitivity"}
               </button>
-            )}
+            </div>
           </header>
-          {whatIfError && <p className="checker-message" role="alert">Could not run a hypothetical comparison for this rule.</p>}
-          {!whatIfError && sensitivityItems.length === 0 && (
-            <p className="muted">No numeric or boolean threshold adjustments were detected for this rulepack.</p>
-          )}
-          {sensitivityItems.length > 0 && (
-            <ul className="criteria" aria-label="Boundary sensitivity scenarios">
-              {sensitivityItems.map((item) => (
-                <li key={item.inputId}>
-                  <strong>{item.changesOutcome ? "Changes outcome" : "No outcome change"}</strong>
-                  <div>
-                    <p>{item.label}</p>
-                    <p className="muted">
-                      Current: {formatSensitivityValue(item.currentValue, item.type, item.currency)}
-                      {" · "}If changed to: {formatSensitivityValue(item.suggestedValue, item.type, item.currency)}
-                      {item.thresholdHint ? ` · ${item.thresholdHint}` : ""}
-                    </p>
-                    <p className="muted">
-                      Result if changed: {t(outcomeKeys[item.counterfactualOutcome])}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => tryWhatIfValue(item)}
-                    aria-label={`Try hypothetical value ${formatSensitivityValue(item.suggestedValue, item.type, item.currency)} for ${item.label}`}
-                  >
-                    Try this value
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {whatIfExpanded && (
+            <div id="what-if-explorer-body">
+              {whatIfError && <p className="checker-message" role="alert">Could not run a hypothetical comparison for this rule.</p>}
+              {!whatIfError && sensitivityItems.length === 0 && (
+                <p className="muted">No numeric or boolean threshold adjustments were detected for this rulepack.</p>
+              )}
+              {sensitivityItems.length > 0 && (
+                <ul className="criteria" aria-label="Boundary sensitivity scenarios">
+                  {sensitivityItems.map((item) => (
+                    <li key={item.inputId}>
+                      <strong>{item.changesOutcome ? "Changes outcome" : "No outcome change"}</strong>
+                      <div>
+                        <p>{item.label}</p>
+                        <p className="muted">
+                          Current: {formatSensitivityValue(item.currentValue, item.type, item.currency)}
+                          {" · "}If changed to: {formatSensitivityValue(item.suggestedValue, item.type, item.currency)}
+                          {item.thresholdHint ? ` · ${item.thresholdHint}` : ""}
+                        </p>
+                        <p className="muted">
+                          Result if changed: {t(outcomeKeys[item.counterfactualOutcome])}
+                        </p>
+                        {item.curve && (
+                          <CliffEffectCurve
+                            curve={item.curve}
+                            currency={item.currency}
+                            currentValue={item.currentValue}
+                            outcomeLabel={(outcome) => t(outcomeKeys[outcome])}
+                            onSelectValue={(value) => applyHypotheticalValue(item.inputId, value)}
+                          />
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => tryWhatIfValue(item)}
+                        aria-label={`Try hypothetical value ${formatSensitivityValue(item.suggestedValue, item.type, item.currency)} for ${item.label}`}
+                      >
+                        Try this value
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </section>
       )}
