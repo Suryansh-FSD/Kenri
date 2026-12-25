@@ -386,5 +386,17 @@
   "why.not_in_force": "কোনো শর্ত যাচাই করা হয়নি, কারণ নিয়মের এই সংস্করণ আজকের তারিখ অন্তর্ভুক্ত করে না।",
   "why.read_aloud": "পড়ে শোনান",
   "why.stop": "পড়া বন্ধ করুন",
-  "why.no_local_voice": "পড়ে শোনানোর জন্য আপনার ডিভাইসে এই ভাষার কণ্ঠ ইনস্টল থাকতে হবে। আপনার ফলাফল গোপন রাখতে অনলাইন কণ্ঠ ব্যবহার করা হয় না।"
+  "why.no_local_voice": "পড়ে শোনানোর জন্য আপনার ডিভাইসে এই ভাষার কণ্ঠ ইনস্টল থাকতে হবে। আপনার ফলাফল গোপন রাখতে অনলাইন কণ্ঠ ব্যবহার করা হয় না।",
+  "receipt.copy_fragment": "Copy #receipt link",
+  "receipt.fragment_copied": "Compact #receipt= link copied (stays in URL fragment, never sent to servers).",
+  "receipt.fragment_loaded": "Receipt loaded from #receipt= URL fragment and checked locally.",
+  "receipt.qr_heading": "Local offline QR code (#receipt= handoff):",
+  "receipt.qr_alt": "Answer-free eligibility receipt QR code",
+  "receipt.scan_image": "Scan QR image",
+  "receipt.scan_camera": "Scan with camera",
+  "receipt.stop_camera": "Stop camera",
+  "receipt.qr_decoded_ok": "QR receipt decoded locally.",
+  "receipt.qr_not_found": "No QR code found in the selected image. Paste the receipt JSON below instead.",
+  "receipt.qr_scan_unsupported": "Local QR scanning (BarcodeDetector) is not supported in this browser. Paste the receipt JSON below instead.",
+  "receipt.qr_scan_failed": "Could not scan QR receipt. Paste the receipt JSON below instead."
 }
