@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { generateReceiptKeyPair, signEligibilityReceipt, verifyEligibilityReceipt, exportReceiptPublicKeyJwk, importReceiptPublicKeyJwk, exportReceiptPublicKeySpki, importReceiptPublicKeySpki } from '../../../packages/consent/receipts.mjs';
 import { serializeEligibilityReceipt, parseEligibilityReceipt, encodeReceiptFragment, decodeReceiptFragment } from '../../../packages/packet/eligibility_receipt.mjs';
 import { encodeQrMatrix, qrMatrixToSvgPath } from '../src/lib/qr-encode.mjs';
@@ -124,6 +126,27 @@ test('Version 7 QR codes place alignment patterns at (6, 22) and (22, 6) over ti
           `alignment module (${centerR + dr}, ${centerC + dc}) mismatch`
         );
       }
+    }
+  }
+});
+
+test('all 7 locales define non-empty translations for every receipt.* key', () => {
+  const locales = ['en', 'es', 'hi', 'bn', 'ta', 'ar', 'ur'];
+  const i18nDir = resolve(import.meta.dirname, '../src/i18n');
+  const readReceiptKeys = (locale) => {
+    const data = JSON.parse(readFileSync(resolve(i18nDir, `${locale}.json`), 'utf8'));
+    return Object.fromEntries(
+      Object.entries(data).filter(([k]) => k.startsWith('receipt.'))
+    );
+  };
+  const enKeys = readReceiptKeys('en');
+  assert.ok(Object.keys(enKeys).length >= 43);
+  for (const locale of locales) {
+    const locKeys = readReceiptKeys(locale);
+    assert.deepEqual(Object.keys(locKeys).sort(), Object.keys(enKeys).sort(), `${locale} key parity`);
+    for (const [k, v] of Object.entries(locKeys)) {
+      assert.equal(typeof v, 'string', `${locale}:${k}`);
+      assert.ok(v.trim().length > 0, `${locale}:${k} empty`);
     }
   }
 });
