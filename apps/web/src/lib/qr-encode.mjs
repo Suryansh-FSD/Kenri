@@ -223,9 +223,18 @@ function populateFunctionPatterns(matrix, version) {
   }
 
   const align = ALIGNMENT_POSITIONS[version];
+  const lastAlign = align[align.length - 1];
   for (const r of align) {
     for (const c of align) {
-      if (matrix.reserved[r][c]) continue;
+      // Skip only the 3 finder-pattern corners; alignment patterns on row/col 6
+      // (e.g. (6, 22) and (22, 6) in Version 7) overlap timing patterns, not finders.
+      if (
+        (r === align[0] && c === align[0]) ||
+        (r === align[0] && c === lastAlign) ||
+        (r === lastAlign && c === align[0])
+      ) {
+        continue;
+      }
       placeAlignment(matrix, r, c);
     }
   }

@@ -39,9 +39,10 @@ function downloadReceipt(json: string) {
   triggerBlobDownload("kenri-eligibility-receipt.json", "application/json", json);
 }
 
-export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }) {
+export function EligibilityReceiptPanel({ decision }: { decision?: WasmDecision }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [receiptJson, setReceiptJson] = useState("");
   const [signerKey, setSignerKey] = useState("");
   const [trustedKey, setTrustedKey] = useState("");
@@ -53,11 +54,16 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
   const [encryptedPayload, setEncryptedPayload] = useState("");
   const [shareMessageKey, setShareMessageKey] = useState("");
   const encryptRevision = useRef(0);
+  const verifyRevision = useRef(0);
+  const trustedKeyRef = useRef(trustedKey);
+  trustedKeyRef.current = trustedKey;
+  const scanSessionRef = useRef(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanTimerRef = useRef<number | null>(null);
 
   function stopCamera() {
+    scanSessionRef.current += 1;
     if (scanTimerRef.current !== null) {
       window.clearInterval(scanTimerRef.current);
       scanTimerRef.current = null;
@@ -80,7 +86,19 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
     };
   }, []);
 
-  async function verifySerialized(rawJson: string, overrideTrustedKey = trustedKey) {
+  useEffect(() => {
+    if (!cameraActive) return;
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    void video.play().catch(() => {
+      // Ignore play interruptions if camera is stopped before playback starts
+    });
+  }, [cameraActive]);
+
+  async function verifySerialized(rawJson: string, overrideTrustedKey = trustedKeyRef.current) {
+    const revision = ++verifyRevision.current;
     setBusy(true);
     setVerificationKey("");
     try {
@@ -88,6 +106,7 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
       const key = overrideTrustedKey.trim() ? JSON.parse(overrideTrustedKey) as JsonWebKey : publicKey;
       const imported = await importReceiptPublicKeyJwk(key);
       const valid = await verifyEligibilityReceipt(imported, receipt);
+      if (revision !== verifyRevision.current) return;
       if (!valid) {
         setVerificationKey("receipt.verify_invalid");
       } else if (overrideTrustedKey.trim()) {
@@ -96,9 +115,12 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
         setVerificationKey("receipt.verify_embedded_ok");
       }
     } catch {
+      if (revision !== verifyRevision.current) return;
       setVerificationKey("receipt.verify_parse_failed");
     } finally {
-      setBusy(false);
+      if (revision === verifyRevision.current) {
+        setBusy(false);
+      }
     }
   }
 
@@ -112,8 +134,9 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
       parseEligibilityReceipt(trimmed);
     }
     setReceiptJson(normalizedJson);
+    setSignerKey("");
     invalidateEncryptedPayload();
-    await verifySerialized(normalizedJson);
+    await verifySerialized(normalizedJson, trustedKeyRef.current);
   }
 
   useEffect(() => {
@@ -125,10 +148,14 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
       try {
         const decoded = decodeReceiptFragment(hash);
         setReceiptJson(decoded.json);
+        setSignerKey("");
         invalidateEncryptedPayload();
         setScanMessageKey("receipt.fragment_loaded");
-        void verifySerialized(decoded.json);
+        setPanelOpen(true);
+        void verifySerialized(decoded.json, trustedKeyRef.current);
       } catch {
+        verifyRevision.current += 1;
+        setPanelOpen(true);
         setVerificationKey("receipt.verify_parse_failed");
       }
     };
@@ -145,7 +172,7 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
     try {
       const fragment = encodeReceiptFragment(receiptJson);
       if (typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null") {
-        return `${window.location.origin}${window.location.pathname}${fragment}`;
+        return `${window.location.origin}${window.location.pathname}${window.location.search ?? ""}${fragment}`;
       }
       return fragment;
     } catch {
@@ -153,13 +180,13 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
     }
   }, [receiptJson]);
 
-  const qrSvg = useMemo(() => {
-    if (!qrPayload) return null;
+  const qrResult = useMemo(() => {
+    if (!qrPayload) return { svg: null, errorKey: "" };
     try {
       const { size, modules } = encodeQrMatrix(qrPayload);
-      return { size, path: qrMatrixToSvgPath(modules) };
+      return { svg: { size, path: qrMatrixToSvgPath(modules) }, errorKey: "" };
     } catch {
-      return null;
+      return { svg: null, errorKey: "receipt.qr_too_large" };
     }
   }, [qrPayload]);
 
@@ -170,6 +197,8 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
   }
 
   async function exportReceipt() {
+    if (!decision) return;
+    verifyRevision.current += 1;
     setBusy(true);
     setMessageKey("");
     invalidateEncryptedPayload();
@@ -253,24 +282,30 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
       return;
     }
 
+    stopCamera();
+    const session = scanSessionRef.current;
     setScanMessageKey("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
         audio: false,
       });
+      if (session !== scanSessionRef.current) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
       streamRef.current = stream;
       setCameraActive(true);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
 
       const detector = new Detector({ formats: ["qr_code"] });
       scanTimerRef.current = window.setInterval(() => {
+        if (session !== scanSessionRef.current) return;
         const video = videoRef.current;
         if (!video || video.readyState < 2) return;
         void detector.detect(video).then((codes) => {
+          if (session !== scanSessionRef.current) return;
           const value = codes.find((item) => typeof item.rawValue === "string" && item.rawValue.trim())?.rawValue;
           if (!value) return;
           stopCamera();
@@ -283,13 +318,17 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
         });
       }, 350);
     } catch {
-      stopCamera();
-      setScanMessageKey("receipt.qr_scan_failed");
+      if (session === scanSessionRef.current) {
+        stopCamera();
+        setScanMessageKey("receipt.qr_scan_failed");
+      }
     }
   }
 
   function onReceiptChange(event: ChangeEvent<HTMLTextAreaElement>) {
+    verifyRevision.current += 1;
     setReceiptJson(event.target.value);
+    setSignerKey("");
     setVerificationKey("");
     invalidateEncryptedPayload();
   }
@@ -310,6 +349,9 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
       const source = receiptJson.trim()
         ? JSON.parse(receiptJson)
         : await (async () => {
+          if (!decision) {
+            throw new Error("No decision available to sign");
+          }
           const pair = await generateReceiptKeyPair();
           const signed = await signEligibilityReceipt(pair.privateKey, decision);
           const publicJwk = await exportReceiptPublicKeyJwk(pair.publicKey);
@@ -350,15 +392,15 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
   }
 
   return (
-    <details className="panel">
+    <details className="panel" open={panelOpen} onToggle={(event) => setPanelOpen(event.currentTarget.open)}>
       <summary>{t("receipt.summary")}</summary>
       <p className="muted">{t("receipt.description")}</p>
       <div className="actions">
-        <button type="button" className="secondary" disabled={busy} onClick={() => void exportReceipt()}>{t("receipt.export")}</button>
+        <button type="button" className="secondary" disabled={busy || !decision} onClick={() => void exportReceipt()}>{t("receipt.export")}</button>
         <button type="button" className="secondary" disabled={!receiptJson || busy} onClick={() => void copyReceipt()}>{t("receipt.copy_qr")}</button>
         <button type="button" className="secondary" disabled={!qrPayload || busy} onClick={() => void copyFragmentLink()}>{t("receipt.copy_fragment")}</button>
       </div>
-      {qrSvg && (
+      {qrResult.svg && (
         <div className="qr-preview">
           <p className="muted">{t("receipt.qr_heading")}</p>
           <svg
@@ -366,13 +408,16 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
             aria-label={t("receipt.qr_alt")}
             width={192}
             height={192}
-            viewBox={`-4 -4 ${qrSvg.size + 8} ${qrSvg.size + 8}`}
+            viewBox={`-4 -4 ${qrResult.svg.size + 8} ${qrResult.svg.size + 8}`}
             shapeRendering="crispEdges"
           >
-            <rect x={-4} y={-4} width={qrSvg.size + 8} height={qrSvg.size + 8} fill="#ffffff" />
-            <path d={qrSvg.path} fill="#000000" />
+            <rect x={-4} y={-4} width={qrResult.svg.size + 8} height={qrResult.svg.size + 8} fill="#ffffff" />
+            <path d={qrResult.svg.path} fill="#000000" />
           </svg>
         </div>
+      )}
+      {qrResult.errorKey && (
+        <p className="muted" role="status">{t(qrResult.errorKey)}</p>
       )}
       {signerKey && (
         <details>
@@ -411,7 +456,16 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
       </label>
       <label className="question">
         {t("receipt.trusted_key_label")}
-        <textarea value={trustedKey} onChange={(event) => setTrustedKey(event.target.value)} rows={3} autoComplete="off" />
+        <textarea
+          value={trustedKey}
+          onChange={(event) => {
+            verifyRevision.current += 1;
+            setTrustedKey(event.target.value);
+            setVerificationKey("");
+          }}
+          rows={3}
+          autoComplete="off"
+        />
       </label>
       <div className="actions">
         <button type="button" className="secondary" disabled={busy || !receiptJson.trim()} onClick={() => void verify()}>{t("receipt.verify_button")}</button>
@@ -432,7 +486,7 @@ export function EligibilityReceiptPanel({ decision }: { decision: WasmDecision }
         />
       </label>
       <div className="actions">
-        <button type="button" className="secondary" disabled={busy || !caseworkerKey.trim()} onClick={() => void encryptForCaseworker()}>
+        <button type="button" className="secondary" disabled={busy || !caseworkerKey.trim() || (!receiptJson.trim() && !decision)} onClick={() => void encryptForCaseworker()}>
           {t("receipt.encrypt_button")}
         </button>
         <button type="button" className="secondary" disabled={!encryptedPayload || busy} onClick={() => void copyEncrypted()}>

@@ -109,3 +109,21 @@ test('local QR matrix encoder generates valid SVG QR matrices for receipts and #
   assert.ok(svgPath.startsWith('M') && svgPath.length > 100);
   assert.throws(() => encodeQrMatrix('x'.repeat(1000)), /too large/);
 });
+
+test('Version 7 QR codes place alignment patterns at (6, 22) and (22, 6) over timing lines', () => {
+  const qr = encodeQrMatrix('a'.repeat(145));
+  assert.equal(qr.version, 7);
+  assert.equal(qr.size, 45);
+  for (const [centerR, centerC] of [[6, 22], [22, 6]]) {
+    for (let dr = -2; dr <= 2; dr += 1) {
+      for (let dc = -2; dc <= 2; dc += 1) {
+        const expected = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+        assert.equal(
+          qr.modules[centerR + dr][centerC + dc],
+          expected,
+          `alignment module (${centerR + dr}, ${centerC + dc}) mismatch`
+        );
+      }
+    }
+  }
+});
